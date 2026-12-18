@@ -1,11 +1,16 @@
 #lang rhombus/and_meta
 
-import: "private/core.rhm" open
+import:
+  "private/core.rhm" open
+  meta:
+    lib("racket/base.rkt") as rkt   // round, for the quantize grid
 
 export:
   interval index instant name subset
   #{--}
   dilate
+  quantize
+  retrograde
   zoom
   dump
   meta:
@@ -150,25 +155,69 @@ define_rewriter dilate:
     def value = args_of(expr)[0].unwrap()
     def my_start = expr_start(expr) || 0
     fun scaled(x): my_start + (x - my_start) * value
+    // only forms IN the dilate's scope that actually carry a time coordinate get
+    // moved; everything else -- other voices/sections, untimed config, and forms
+    // outside the scope -- must be left exactly as-is.  Rescale by DELETING the
+    // in-scope timed forms and re-adding scaled copies (a partial edit), NOT by
+    // replacing the whole context (which would drop every untouched form).
     def within:
       current_ctxt().filter(~keep: fun (e): context_within(get_ctxt(e), get_ctxt(expr), lookup_ctxt()))
-    def result:
-      for values(acc = []) (e in within):
+    def timed:
+      within.filter(~keep: fun (e): expr_instant(e) || expr_interval(e))
+    // rescale a form in place: replace ONLY its time coordinate, keeping every
+    // other coordinate (name/voice/index/art_id) exactly once.  Re-wrapping in a
+    // fresh `at`-form instead would let the dispatcher re-add the dilate's own
+    // coords on top, duplicating e.g. a `name` path segment.
+    def rescaled:
+      for values(acc = []) (e in timed):
         def inst = expr_instant(e)
         cond
         | inst:
             def t = Syntax.make(scaled(inst))
-            acc ++ ['at [instant $t]: $(remove_from_id_ctxt(e, #'instant))']
+            def base = remove_from_id_ctxt(e, #'instant)
+            acc ++ [set_ctxt(base, get_ctxt(base) ++ ['instant $t'])]
         | ~else:
             def iv = expr_interval(e)
-            if iv
-            | (block:
-                 def s = Syntax.make(scaled(iv[0]))
-                 def en = Syntax.make(scaled(iv[1]))
-                 acc ++ ['at [interval $s $en]: $(remove_from_id_ctxt(e, #'interval))'])
-            | acc ++ [e]
-    let [r, ...] = result
-    ['replace_full_context: $r ; ...']
+            def s = Syntax.make(scaled(iv[0]))
+            def en = Syntax.make(scaled(iv[1]))
+            def base = remove_from_id_ctxt(e, #'interval)
+            acc ++ [set_ctxt(base, get_ctxt(base) ++ ['interval $s $en'])]
+    [delete_exprs(timed)] ++ rescaled
+
+// quantize N  --  snap every timed form in scope to a 1/N-note grid (N is the
+// note denominator: 16 = sixteenths, 8 = eighths, 4 = quarters; default 16,
+// since a quarter note is interval value 1).  A pure TIME transform, exactly
+// like `dilate`: the source art is left untouched -- dropping `quantize` into a
+// `rewrite_in_music:` / `rewrite_nested:` pipeline snaps a COPY, so you keep the
+// raw material and the quantized realization side by side.  Intervals whose ends
+// collapse onto their (snapped) start keep a single grid cell of length.
+define_rewriter quantize:
+  fun (expr):
+    def n = if args_of(expr).length() > 0 | args_of(expr)[0].unwrap() | 16
+    def step = 4 / n                       // grid size in interval units (quarter = 1)
+    fun snap(x): rkt.#{round}(x / step) * step
+    def within:
+      current_ctxt().filter(~keep: fun (e): context_within(get_ctxt(e), get_ctxt(expr), lookup_ctxt()))
+    def timed:
+      within.filter(~keep: fun (e): expr_instant(e) || expr_interval(e))
+    def snapped:
+      for values(acc = []) (e in timed):
+        def inst = expr_instant(e)
+        cond
+        | inst:
+            def t = Syntax.make(snap(inst))
+            def base = remove_from_id_ctxt(e, #'instant)
+            acc ++ [set_ctxt(base, get_ctxt(base) ++ ['instant $t'])]
+        | ~else:
+            def iv = expr_interval(e)
+            def s = snap(iv[0])
+            def e0 = snap(iv[1])
+            def en = if e0 > s | e0 | s + step
+            def ss = Syntax.make(s)
+            def ee = Syntax.make(en)
+            def base = remove_from_id_ctxt(e, #'interval)
+            acc ++ [set_ctxt(base, get_ctxt(base) ++ ['interval $ss $ee'])]
+    [delete_exprs(timed)] ++ snapped
 
 // ---------------------------------------------------------------------
 // dump  --  a debug realizer: the program's forms with their coordinates, as
@@ -204,3 +253,75 @@ meta:
 define_realizer dump:
   fun (ctxt):
     dump_join(for List (e in ctxt): dump_form(e, ""), "\n")
+
+// retrograde  --  play everything in scope backwards.  The span is the
+// retrograde's own start (0 when it has no interval -- e.g. `at [section
+// intro]: retrograde`) up to the END of the latest event in scope; every timed
+// form is reflected within it, t -> start + end - t (an interval [s, e] becomes
+// [start + end - e, start + end - s]).  Unlike dilate/quantize it reaches INTO
+// embeddings (`music:` and friends): the latest end is found across their
+// contents too, and each embedding is rebuilt with its contents reflected, so
+// one retrograde turns a whole section around -- not each block about its own
+// end.  An embedding's own interval (if it has one) is reflected like any form
+// and its contents are re-based on its new start.  Untimed forms (instrument,
+// key, ...) are left as they are.
+meta:
+  fun is_embedding(e):
+    def hid = head_id_of(e)
+    hid && (kind_of(hid) is_a EmbeddingKind)
+  fun inner_of(e): e.group_property(#'inner) || []
+  // the latest end (absolute) among `items` and their nested contents, where
+  // `o` is the absolute time items' intervals are relative to
+  fun latest_end(items, o):
+    for values(mx = #false) (e in items):
+      def iv = expr_interval(e)
+      def inst = expr_instant(e)
+      def here:
+        cond
+        | iv: o + iv[1]
+        | inst: o + inst
+        | ~else: #false
+      def child_o = if iv | o + iv[0] | o
+      def deep = if is_embedding(e) | latest_end(inner_of(e), child_o) | #false
+      for values(m = mx) (x in [here, deep]):
+        if x && (!m || x > m) | x | m
+  // reflect `items` (relative to absolute `o_old`, re-based on `o_new`) about
+  // axis `a` (= start + end): timed forms get their mirrored time, embeddings
+  // are rebuilt with their contents reflected; the rest pass through
+  fun reflect_items(items, o_old, o_new, a):
+    for List (e in items):
+      def iv = expr_interval(e)
+      def inst = expr_instant(e)
+      def moved:
+        cond
+        | iv:
+            def s = Syntax.make(a - (o_old + iv[1]) - o_new)
+            def en = Syntax.make(a - (o_old + iv[0]) - o_new)
+            def base = remove_from_id_ctxt(e, #'interval)
+            set_ctxt(base, get_ctxt(base) ++ ['interval $s $en'])
+        | inst:
+            def t = Syntax.make(a - (o_old + inst) - o_new)
+            def base = remove_from_id_ctxt(e, #'instant)
+            set_ctxt(base, get_ctxt(base) ++ ['instant $t'])
+        | ~else: e
+      if is_embedding(e)
+      | block:
+          // the embedding's contents are relative to its (old / new) start
+          def c_old = if iv | o_old + iv[0] | o_old
+          def c_new = if iv | o_new + expr_interval(moved)[0] | o_new
+          def [it, ...] = reflect_items(inner_of(e), c_old, c_new, a)
+          def hid = head_id_of(e)
+          set_ctxt('$hid: $it ; ...', get_ctxt(moved))
+      | moved
+
+define_rewriter retrograde:
+  fun (expr):
+    def start = expr_start(expr) || 0
+    def within:
+      current_ctxt().filter(~keep: fun (e): context_within(get_ctxt(e), get_ctxt(expr), lookup_ctxt()))
+    def touched:
+      within.filter(~keep: fun (e): expr_instant(e) || expr_interval(e) || is_embedding(e))
+    def end = latest_end(touched, 0)
+    if !end
+    | []
+    | [delete_exprs(touched)] ++ reflect_items(touched, 0, 0, start + end)

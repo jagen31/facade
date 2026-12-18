@@ -7,7 +7,7 @@
 // time -- no `realize`, no phase 1.
 // =====================================================================
 
-import: lib("facade/private/interp.rhm") open
+import: facade/private/interp open
 
 // a runtime registry -- the phase-0 analogue of the `af` space
 def registry = {

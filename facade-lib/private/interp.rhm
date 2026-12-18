@@ -52,6 +52,22 @@ fun args_of(stx):
 fun body_of(stx):
   match stx | '$_ ...: $g; ...': [g, ...] | ~else: []
 
+// A name-root QUALIFIED art reference, like `g.program` (`g` an `import … as g`).
+// `qualified_head` returns the dotted head `g . program` -- resolve ITS kind in
+// the `af` space (name-root access works there, but only one identifier reaches
+// the plain head) -- or #false when `stx` is an ordinary (unqualified) form.
+fun qualified_head(stx):
+  match stx
+  | '$(r :: Identifier) . $(nm :: Identifier) $_ ...': '$r . $nm'
+  | ~else: #false
+// drop the module prefix: `g.program args: body` -> `program args: body`,
+// keeping the reference's coordinates, so args_of / body_of / head read normally
+fun dequalify(stx):
+  match stx
+  | '$_ . $rest ...: $b; ...': set_ctxt('$rest ...: $b; ...', get_ctxt(stx))
+  | '$_ . $rest ...':          set_ctxt('$rest ...', get_ctxt(stx))
+  | ~else: stx
+
 // identity context: a list of coordinate syntaxes, on a group property
 fun get_ctxt(stx): stx.group_property(#'id_ctxt) || []
 fun set_ctxt(stx, ctxt): stx.group_property(#'id_ctxt, ctxt, #true)
@@ -210,6 +226,9 @@ fun run_art_exprs(exprs, ctxt, lk_ctxt):
 
 fun run_art_expr(expr, ctxt, lk_ctxt):
   match expr
+  // a bare `.` is an empty placeholder art -- it adds nothing, so a
+  // work-in-progress program with unfilled slots still realizes
+  | '.': ctxt
   // the @-form: `at [coord, ...]: inner; ...` -- merge coordinates down
   | 'at [$coord, ...]: $inner; ...':
       def merged = merge_coordinates(get_ctxt(expr), [coord, ...], current_ctxt())
@@ -229,10 +248,16 @@ fun run_art_expr(expr, ctxt, lk_ctxt):
       run_art_exprs([g, ...], [], [])
   | ~else:
       def hid = head_id_of(expr)
-      match (if hid | kind_of(hid) | #false)
+      // resolve the kind from the QUALIFIED head when the reference is
+      // name-root access (`g.program`); dispatch a de-qualified copy `e2` so
+      // every branch reads args / body / head exactly as for an unqualified form
+      def qh = qualified_head(expr)
+      def k = cond | qh: kind_of(qh) | hid: kind_of(hid) | ~else: #false
+      def e2 = if qh | dequalify(expr) | expr
+      match k
       | rw :: RewriterKind:
-          def out = with_ctxts(ctxt, lk_ctxt, fun (): (rw.body)(ensure_id(expr)))
-          def coords = remove_from_ctxt(get_ctxt(expr), #'art_id)
+          def out = with_ctxts(ctxt, lk_ctxt, fun (): (rw.body)(ensure_id(e2)))
+          def coords = remove_from_ctxt(get_ctxt(e2), #'art_id)
           fun carry(o):
             def oc:
               for values(acc = get_ctxt(o)) (c in coords):
@@ -240,19 +265,25 @@ fun run_art_expr(expr, ctxt, lk_ctxt):
             set_ctxt(o, oc)
           run_art_exprs(out.map(carry), ctxt, lk_ctxt)
       | em :: EmbeddingKind:
-          def inner = with_ctxts(ctxt, lk_ctxt, fun (): (em.compile)(expr))
-          ctxt ++ [rebuild_embedding(expr, inner)]
+          def inner = with_ctxts(ctxt, lk_ctxt, fun (): (em.compile)(e2))
+          ctxt ++ [rebuild_embedding(e2, inner)]
       | av :: ArtVarKind:
           // splice the stored program, merging the reference's coords in
-          fun pull(e): set_ctxt(e, merge_coordinates(get_ctxt(expr), get_ctxt(e), current_ctxt()))
+          fun pull(e): set_ctxt(e, merge_coordinates(get_ctxt(e2), get_ctxt(e), current_ctxt()))
           run_art_exprs((av.exprs).map(pull), ctxt, lk_ctxt)
-      | ob :: ObjectKind: ctxt ++ [ensure_id(expr)]
-      | co :: CoordinateKind: ctxt ++ [ensure_id(expr)]
+      | ob :: ObjectKind: ctxt ++ [ensure_id(e2)]
+      | co :: CoordinateKind: ctxt ++ [ensure_id(e2)]
       | ~else:
           // no identifier head: maybe a read-special snip's wrapper group --
-          // unfold it and run the form(s) it holds; otherwise it's a real error
-          match (if hid | #false | unwrap_injected(expr))
-          | inner :: List: run_art_exprs(inner, ctxt, lk_ctxt)
+          // unfold it and run the form(s) it holds; otherwise it's a real error.
+          // Carry the wrapper's OWN coordinates onto each inner form (as an
+          // art-variable reference does), so a snip embedded under `at [section
+          // …]:` / `at [interval …]:` keeps those coordinates instead of
+          // escaping to the top level.
+          match (if head_id_of(e2) | #false | unwrap_injected(expr))
+          | inner :: List:
+              fun pull(e): set_ctxt(e, merge_coordinates(get_ctxt(expr), get_ctxt(e), current_ctxt()))
+              run_art_exprs(inner.map(pull), ctxt, lk_ctxt)
           | ~else: error("run_art_expr: unknown art form: " +& to_string(expr))
 
 fun rewrite(exprs):
