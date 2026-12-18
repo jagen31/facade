@@ -1,0 +1,82 @@
+#lang rhombus/and_meta
+
+// the engine itself, with a locally defined coordinate, so that nothing
+// here depends on the standard coordinates
+
+import: "../private/core.rhm" open
+
+define_object note
+
+define_coordinate interval:
+  merge:
+    fun (l_star, r_star, l, r, ctxt):
+      cond
+      | l_star && r_star:
+          def ls = args_of(l_star)[0].unwrap()
+          def ns = Syntax.make(ls + args_of(r_star)[0].unwrap())
+          def ne = Syntax.make(ls + args_of(r_star)[1].unwrap())
+          'interval $ns $ne'
+      | ~else: (r_star || l_star)
+
+define_realizer pitches:
+  fun (ctxt):
+    for List (n in context_ref_all(ctxt, #'note)):
+      def iv = context_ref(get_ctxt(n), #'interval)
+      [to_string(args_of(n)[0]),
+       if iv | args_of(iv).map(fun (a): a.unwrap()) | #false]
+
+// `at` attaches coordinates, and nested coordinates merge
+check:
+  realize pitches:
+    note c
+    at [interval 0 4]:
+      note d
+      note e
+    at [interval 10 20]:
+      at [interval 0 4]:
+        note f
+  ~is [["c", #false], ["d", [0, 4]], ["e", [0, 4]], ["f", [10, 14]]]
+
+define_realizer count_notes:
+  fun (ctxt): context_ref_all(ctxt, #'note).length()
+
+// a rewriter's result replaces it
+define_rewriter two_notes:
+  fun (form): ['note c', 'note g']
+check:
+  realize count_notes:
+    two_notes
+    note c
+  ~is 3
+
+// a rewriter's results receive its coordinates
+check:
+  realize pitches:
+    at [interval 2 3]: two_notes
+  ~is [["c", [2, 3]], ["g", [2, 3]]]
+
+// an embedding rewrites its body into a context of its own
+define_embedding music:
+  fun (form): rewrite(body_of(form))
+define_realizer count_music:
+  fun (ctxt):
+    def m = context_ref(ctxt, #'music)
+    if m | inner_of(m).length() | 0
+check:
+  realize count_music:
+    music:
+      note c
+      note d
+  ~is 2
+check:
+  realize count_notes:
+    music:
+      note c
+  ~is 0
+
+// `.` produces nothing
+check:
+  realize count_notes:
+    note c
+    .
+  ~is 1

@@ -1,0 +1,133 @@
+#lang rhombus/and_meta
+
+// the standard coordinates and the time rewriters
+
+import: facade open
+
+define_object note
+
+// each note as [pitch, interval or instant]
+define_realizer times:
+  fun (ctxt):
+    for List (n in context_ref_all(ctxt, #'note)):
+      [to_string(args_of(n)[0]), expr_interval(n) || expr_instant(n)]
+
+define_realizer coords:
+  fun (ctxt):
+    for List (n in context_ref_all(ctxt, #'note)):
+      [to_string(args_of(n)[0]),
+       expr_interval(n), expr_index(n),
+       expr_names(n).map(to_string), expr_subset(n).map(to_string)]
+
+// merging
+check:
+  realize coords:
+    at [name song, index 0]:
+      at [interval 0 4, index 1]:
+        at [interval 1 2, name verse]: note c
+    at [subset alto tenor]:
+      at [subset tenor bass]: note d
+  ~is [["c", [1, 2], [0, 1], ["song", "verse"], []],
+       ["d", #false, [], [], ["alto", "tenor", "bass"]]]
+
+check:
+  realize times:
+    at [instant 1]:
+      at [instant 3]: note c
+  ~is [["c", 3]]
+
+// within
+define_realizer under_index_0:
+  fun (ctxt): context_ref_within(ctxt, ['index 0'], #'note).map(fun (n): to_string(args_of(n)[0]))
+check:
+  realize under_index_0:
+    at [index 0]:
+      at [index 1]: note a
+    at [index 5]: note b
+    note c
+  ~is ["a"]
+
+define_realizer in_song_verse:
+  fun (ctxt): context_ref_within(ctxt, ['name song verse'], #'note).map(fun (n): to_string(args_of(n)[0]))
+check:
+  realize in_song_verse:
+    at [name song verse 2]: note a
+    at [name song]: note b
+  ~is ["a"]
+
+define_realizer tagged_loud:
+  fun (ctxt): context_ref_within(ctxt, ['subset loud'], #'note).map(fun (n): to_string(args_of(n)[0]))
+check:
+  realize tagged_loud:
+    at [subset loud short]: note a
+    at [subset short]: note b
+  ~is ["a"]
+
+// consecutive
+check:
+  realize times:
+    consecutive [2, note c] [1, note d, note e]
+    consecutive 4 [3, note g]
+  ~is [["c", [0, 2]], ["d", [2, 3]], ["e", [2, 3]], ["g", [4, 7]]]
+
+// dilate scales about its own start
+check:
+  realize times:
+    at [interval 0 1]: note c
+    at [interval 1 2]: note d
+    at [interval 2 3]: note e
+    at [interval 1 3]: dilate 2
+  ~is [["c", [0, 1]], ["d", [1, 3]], ["e", [3, 5]]]
+
+// quantize snaps to the grid and keeps intervals at least one step long
+check:
+  realize times:
+    at [interval 0.1 1.9]: note c
+    at [interval 2.2 2.3]: note d
+    at [instant 3.4]: note e
+    quantize 0.5
+  ~is [["c", [0.0, 2.0]], ["d", [2.0, 2.5]], ["e", 3.5]]
+
+// retrograde reverses time, including inside embeddings
+define_embedding music:
+  fun (form): rewrite(body_of(form))
+define_realizer nested_times:
+  fun (ctxt):
+    for List (n in context_ref_all_nested(ctxt, #'note)):
+      [to_string(args_of(n)[0]), expr_interval(n)]
+check:
+  realize times:
+    at [interval 0 1]: note c
+    at [interval 1 2]: note d
+    at [interval 2 4]: note e
+    retrograde
+  ~is [["c", [3, 4]], ["d", [2, 3]], ["e", [0, 2]]]
+check:
+  realize nested_times:
+    at [interval 0 1]: note c
+    at [interval 1 3]:
+      music:
+        at [interval 0 1]: note d
+    retrograde
+  ~is [["c", [2, 3]], ["d", [1, 2]]]
+
+// zoom keeps only what lies within it
+check:
+  realize times:
+    at [interval 0 2]: note c
+    at [interval 2 4]: note d
+    at [interval 4 6]: note e
+    at [interval 2 5]: zoom
+  ~is [["d", [2, 4]], ["e", [4, 6]]]
+
+// dump shows coordinates but not art ids
+def dumped = (realize dump:
+                at [interval 0 2, name melody]: note c
+                seq:
+                  ix__:
+                    note e)
+check:
+  dumped.split("\n").map(fun (l): String.trim(l)).filter(~keep: fun (l): l != "")
+  ~is ["note c   @ interval 0 2, name melody",
+       "seq",
+       "note e   @ index 0"]

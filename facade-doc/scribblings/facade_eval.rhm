@@ -1,0 +1,33 @@
+#lang rhombus/static
+
+import:
+  rhombus/scribble/manual:
+    expose:
+      make_rhombus_eval
+      examples
+
+export:
+  make_facade_eval
+
+// an evaluator with `facade` and `facade/draw` imported and the `note`
+// object that the manual's examples use already defined; with `~interp`,
+// `facade/interp` is also imported, for examples that run engine
+// functions at phase 0
+fun make_facade_eval(~interp: interp = #false):
+  def ev = make_rhombus_eval(~lang: #'#{rhombus/and_meta})
+  @examples(
+    ~eval: ev
+    ~hidden:
+      import:
+        facade open
+        facade/draw open
+      define_object note
+  )
+  when interp
+  | @examples(
+      ~eval: ev
+      ~hidden:
+        import:
+          facade/interp open
+    )
+  ev

@@ -1,0 +1,207 @@
+#lang rhombus/and_meta
+
+// draw -- a realizer that renders a program as a picture.
+//
+// `realize draw: <program>` produces a pict:
+//   - forms with an `index` lay out in a grid (one row for a single index,
+//     rows and columns for two), as in a sequence
+//   - forms with an `interval` or `instant` lay out on a timeline, one
+//     bracket per interval, stacked in lanes when they overlap
+//   - a `seq` draws as a box around its grid; any other embedding draws as
+//     a labeled box around a drawing of its contents
+//   - anything else draws as its text, with its remaining coordinates
+//     beneath it
+// `define_drawer head: fun (form): <pict expression syntax>` replaces the
+// default text drawing for forms whose head is `head`.
+
+import:
+  "private/core.rhm" open
+  "coordinates.rhm" open
+  pict as pc
+  draw as dr
+
+export:
+  draw
+  define_drawer
+
+meta:
+  def drawers :: MutableMap = MutableMap{}
+  fun lit(v): Syntax.make(v, 'here')
+  fun register_drawer(name :: String, f): drawers[name] := f
+
+  fun join(strs, sep):
+    for values(acc = "") (s in strs, i in 0 ..):
+      if i == 0 | s | acc +& sep +& s
+  fun is_embedding(e):
+    def hid = head_id_of(e)
+    hid && (kind_of(hid) is_a EmbeddingKind)
+  fun is_layout_coord(c):
+    def n = to_string(head_of(c))
+    n == "interval" || n == "index" || n == "instant" || n == "art_id"
+  fun has_index(e): expr_index(e).length() > 0
+  fun is_timed(e): !has_index(e) && (expr_interval(e) || expr_instant(e))
+
+  fun label_stx(e):
+    def h = head_of(e)
+    def text:
+      if h
+      | join([to_string(h)] ++ args_of(e).map(fun (a): to_string(a)), " ")
+      | to_string(e)
+    def [c, ...]:
+      get_ctxt(e).filter(~keep: fun (c): !is_layout_coord(c))
+        .map(fun (c): lit(to_string(c)))
+    'd_label($(lit(text)), [$c, ...])'
+
+  fun draw_form(e):
+    def h = head_of(e)
+    def custom = h && drawers.get(to_string(h), #false)
+    cond
+    | custom: custom(e)
+    | h == #'seq: 'd_seq($(draw_items(inner_of(e))))'
+    | is_embedding(e): 'd_embed($(lit(to_string(h))), $(draw_items(inner_of(e))))'
+    | ~else: label_stx(e)
+
+  fun grid_stx(forms):
+    def [cell, ...]:
+      for List (e in forms):
+        def ix = expr_index(e)
+        when ix.length() > 2
+        | error(#'draw, "cannot lay out an index deeper than two: " +& to_string(ix))
+        def r = lit(if ix.length() == 2 | ix[0] | 0)
+        def c = lit(if ix.length() == 2 | ix[1] | ix[0])
+        def lbl = lit(join(ix.map(fun (i): to_string(i)), ","))
+        '[$r, $c, $lbl, $(draw_form(e))]'
+    'd_grid([$cell, ...])'
+
+  fun timeline_stx(forms):
+    def [item, ...]:
+      for List (e in forms):
+        def iv = expr_interval(e)
+        def s = lit(if iv | iv[0] | expr_instant(e))
+        def en = lit(if iv | iv[1] | #false)
+        '[$s, $en, $(draw_form(e))]'
+    'd_timeline([$item, ...])'
+
+  fun draw_items(forms):
+    def indexed = forms.filter(~keep: has_index)
+    def timed = forms.filter(~keep: is_timed)
+    def rest = forms.filter(~keep: fun (e): !has_index(e) && !is_timed(e))
+    def [part, ...]:
+      (if indexed.length() > 0 | [grid_stx(indexed)] | [])
+        ++ (if timed.length() > 0 | [timeline_stx(timed)] | [])
+        ++ rest.map(draw_form)
+    'd_column([$part, ...])'
+
+define_realizer draw:
+  fun (ctxt): draw_items(ctxt)
+
+decl.macro 'define_drawer $(head :: Identifier): $g; ...':
+  def name = Syntax.make(to_string(head.unwrap()), head)
+  'meta: register_drawer($name, block: $g; ...)'
+
+// ---------------------------------------------------------------------
+// runtime: build the pict from the description the realizer emits
+// ---------------------------------------------------------------------
+
+def label_font = dr.Font(~kind: #'modern, ~size: 14)
+def small_font = dr.Font(~kind: #'modern, ~size: 11)
+def unit_max = 64
+def unit_min = 16
+def width_budget = 640
+
+fun join_strs(strs, sep):
+  for values(acc = "") (s in strs, i in 0 ..):
+    if i == 0 | s | acc +& sep +& s
+
+fun small(s): pc.text(s, ~font: small_font).colorize("gray")
+
+fun d_label(text, coords):
+  def main = pc.text(text, ~font: label_font)
+  if coords.length() == 0
+  | main
+  | pc.stack(~horiz: #'left, main, small("@ " +& join_strs(coords, ", ")))
+
+fun d_column(parts):
+  match parts
+  | []: pc.blank()
+  | [p]: p
+  | ~else: pc.stack(~sep: 10, ~horiz: #'left, & parts)
+
+fun d_seq(p):
+  pc.rectangle(~around: p.pad(6), ~line: "royalblue")
+
+fun d_embed(name, p):
+  pc.stack(~horiz: #'left, ~sep: 2,
+           pc.text(name +& ":", ~font: label_font).colorize("purple"),
+           pc.rectangle(~around: p.pad(6), ~line: "purple", ~rounded: #'default))
+
+// cells: [row, col, index_label, pict] -- a grid whose columns and rows fit
+// their widest and tallest cells, each cell marked with its index in its corner
+fun d_grid(cells):
+  def nr = 1 + (for values(m = 0) (c in cells): math.max(m, c[0]))
+  def nc = 1 + (for values(m = 0) (c in cells): math.max(m, c[1]))
+  def col_w:
+    for List (col in 0 .. nc):
+      16 + (for values(m = 0) (c in cells): if c[1] == col | math.max(m, c[3].width) | m)
+  def row_h:
+    for List (r in 0 .. nr):
+      20 + (for values(m = 0) (c in cells): if c[0] == r | math.max(m, c[3].height) | m)
+  def by_pos = for Map (c in cells): values([c[0], c[1]], c)
+  fun cell(r, col):
+    def frame = pc.rectangle(~width: col_w[col], ~height: row_h[r], ~line: "lightgray")
+    match by_pos.get([r, col], #false)
+    | #false: frame
+    | [_, _, lbl, p]:
+        pc.pin(small(lbl), ~on: pc.overlay(frame, p), ~at: pc.Find.abs(3, 1))
+  def rows:
+    for List (r in 0 .. nr):
+      pc.beside(& (for List (col in 0 .. nc): cell(r, col)))
+  pc.stack(& rows)
+
+// items: [start, end_or_false, pict] -- brackets over a numbered axis;
+// overlapping items take separate lanes
+fun d_timeline(items):
+  def max_end:
+    math.max(1, math.exact(math.ceiling(for values(m = 0) (it in items): math.max(m, it[1] || it[0]))))
+  def unit = math.max(unit_min, math.min(unit_max, width_budget / max_end))
+  def label_h = for values(m = 0) (it in items): math.max(m, it[2].height)
+  def lane_h = label_h + 14
+  def sorted = items.sort(fun (a, b): a[0] < b[0])
+  // greedy lanes: each lane remembers the x where it is next free
+  def (placements, lanes):
+    for values(acc = [], lanes = []) (it in sorted):
+      def x0 = it[0] * unit
+      def x1 = (it[1] || it[0]) * unit
+      def free_until = math.max(x1, x0 + it[2].width + 6)
+      def lane:
+        for values(found = #false) (l in lanes, i in 0 ..):
+          if !found && l <= x0 | i | found
+      def k = lane || lanes.length()
+      def lanes2:
+        if lane
+        | for List (l in lanes, i in 0 ..):
+            if i == k | free_until | l
+        | lanes ++ [free_until]
+      values(acc ++ [[it, x0, x1, k]], lanes2)
+  def nlanes = math.max(1, lanes.length())
+  def axis_y = nlanes * lane_h + 4
+  def width = math.max(max_end * unit, for values(m = 0) (pl in placements): math.max(m, pl[1] + pl[0][2].width)) + 4
+  def margin = 6
+  def base0 = pc.blank(~width: width + margin, ~height: axis_y + 18)
+  fun put(p, x, y, on): pc.pin(p, ~on: on, ~at: pc.Find.abs(x + margin, y))
+  def with_items:
+    for values(on = base0) (pl in placements):
+      def [it, x0, x1, k] = pl
+      def top = k * lane_h
+      def bar_y = top + label_h + 7
+      def mark:
+        if it[1]
+        | put(pc.line(~dy: 8, ~line: "purple"), x1, bar_y - 4,
+              put(pc.line(~dy: 8, ~line: "purple"), x0, bar_y - 4,
+                  put(pc.line(~dx: x1 - x0, ~line: "purple"), x0, bar_y, on)))
+        | put(pc.ellipse(~width: 6, ~height: 6, ~fill: "purple"), x0 - 3, bar_y - 3, on)
+      put(it[2], x0, top, mark)
+  def with_axis = put(pc.line(~dx: max_end * unit, ~line: "gray"), 0, axis_y, with_items)
+  for values(on = with_axis) (t in 0 .. max_end + 1):
+    put(small(to_string(t)), t * unit - 2, axis_y + 4,
+        put(pc.line(~dy: 4, ~line: "gray"), t * unit, axis_y, on))

@@ -8,7 +8,7 @@ import:
 
 export:
   seq ix__ rewrite_in_seq
-  loop rhythm apply_rhythm uniform_rhythm uniform_rhythm_star
+  loop rhythm apply_rhythm uniform_rhythm
   meta:
     seq_items rebuild_seq
 
@@ -16,7 +16,7 @@ define_embedding seq:
   fun (expr): rewrite(body_of(expr))
 
 meta:
-  fun seq_items(s): s.group_property(#'inner) || []
+  fun seq_items(s): inner_of(s)
   fun rebuild_seq(s, items):
     block:
       let [it, ...] = items
@@ -99,10 +99,3 @@ define_rewriter uniform_rhythm:
             [set_ctxt('rhythm $uv ...', remove_from_ctxt(get_ctxt(stx), #'art_id))]
     | ~else: []
 
-define_rewriter uniform_rhythm_star:
-  fun (stx):
-    match stx
-    | 'uniform_rhythm_star $v':
-        [set_ctxt('uniform_rhythm $v', remove_from_ctxt(get_ctxt(stx), #'art_id)),
-         'apply_rhythm']
-    | ~else: []

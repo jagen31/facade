@@ -1,0 +1,31 @@
+#lang rhombus/static/and_meta
+
+// `doc` entry kinds for art forms, which are bound in facade's `af` space:
+// `art.object`, `art.coordinate`, `art.rewriter`, `art.embedding` and
+// `art.realizer`, each followed by a quoted pattern as in `expr.macro`
+
+import:
+  scribble/doc_meta open
+
+export:
+  art
+
+meta:
+  fun art_transformer(desc :: String):
+    doc_meta.transformer(
+      ~extract_desc: fun (stx): desc,
+      ~extract_space: fun (stx): #'#{facade/af},
+      ~extract_name: doc_meta.identifier_macro_extract_name,
+      ~extract_metavariables: doc_meta.identifier_macro_extract_metavariables,
+      ~extract_typeset: doc_meta.identifier_macro_extract_typeset
+    )
+
+namespace art:
+  export:
+    only_space doc:
+      object coordinate rewriter embedding realizer
+  doc.bridge object: art_transformer("object")
+  doc.bridge coordinate: art_transformer("coordinate")
+  doc.bridge rewriter: art_transformer("rewriter")
+  doc.bridge embedding: art_transformer("embedding")
+  doc.bridge realizer: art_transformer("realizer")

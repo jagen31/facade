@@ -14,15 +14,14 @@ export:
   meta:
     ObjectKind CoordinateKind RewriterKind EmbeddingKind RealizerKind ArtVarKind
     head_of head_id_of args_of body_of get_ctxt set_ctxt
-    kind_of coord_kind kind_lookup current_kind_lookup with_kind_lookup
-    install_default_kind_lookup
+    kind_of kind_lookup with_kind_lookup
     context_ref context_ref_all context_ref_all_nested context_ref_surrounding context_ref_within
-    remove_from_ctxt put_in_ctxt coord_names
-    get_context require_context remove_from_id_ctxt put_in_id_ctxt rewrite_in
+    remove_from_ctxt put_in_ctxt
+    find_coordinate require_coordinate remove_from_id_ctxt put_in_id_ctxt rewrite_in
     merge_coordinates context_within
-    current_ctxt lookup_ctxt with_ctxts
-    fresh_id ensure_id rebuild_embedding art_id_of id_eq delete_expr delete_exprs
-    run_art_exprs run_art_expr rewrite value_to_syntax
+    current_ctxt lookup_ctxt
+    ensure_id rebuild_embedding inner_of art_id_of delete_expr delete_exprs
+    rewrite value_to_syntax
   define_object
   define_art
   define_coordinate
@@ -98,7 +97,7 @@ define_rewriter rewrite_nested:
     def embs = current_ctxt().filter(~keep: fun (e): def hid = head_id_of(e); hid && (kind_of(hid) is_a EmbeddingKind))
     def rebuilt = for List (e in embs):
       def hid = head_id_of(e)
-      def items = e.group_property(#'inner) || []
+      def items = inner_of(e)
       def [it, ...] = rewrite_in(items, ['rewrite_nested: $b ; ...'])
       set_ctxt('$hid: $it ; ...', get_ctxt(e))
     def replacements = [delete_exprs(embs)] ++ rebuilt

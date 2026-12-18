@@ -1,0 +1,114 @@
+#lang rhombus/and_meta
+
+// seq, ix__, rewrite_in_seq, loop, and rhythms
+
+import: facade open
+
+define_object note
+define_object mark
+
+define_realizer seq_items_of:
+  fun (ctxt):
+    def s = context_ref(ctxt, #'seq)
+    for List (e in seq_items(s)):
+      [to_string(head_of(e)), expr_index(e)]
+
+define_realizer times:
+  fun (ctxt):
+    for List (n in context_ref_all(ctxt, #'note)):
+      [to_string(args_of(n)[0]), expr_interval(n)]
+
+check:
+  realize seq_items_of:
+    seq:
+      ix__:
+        note c
+        note d
+  ~is [["note", [0]], ["note", [1]]]
+
+// rewrite_in_seq runs forms inside each sequence
+define_mapping_rewriter notes_to_marks over note:
+  fun (form, n): [set_ctxt('mark', get_ctxt(n))]
+check:
+  realize seq_items_of:
+    seq:
+      ix__:
+        note c
+        note d
+    rewrite_in_seq:
+      notes_to_marks
+  ~is [["mark", [0]], ["mark", [1]]]
+
+check:
+  realize seq_items_of:
+    seq:
+      ix__:
+        note c
+        note d
+        note e
+    rewrite_in_seq:
+      at [index 1]: zoom
+  ~is [["note", [1]]]
+
+// rebuild_seq
+define_mapping_rewriter append_c over seq:
+  fun (form, target):
+    def items = seq_items(target)
+    def next = Syntax.make(items.length())
+    [rebuild_seq(target, items ++ [set_ctxt('note c', ['index $next'])])]
+check:
+  realize seq_items_of:
+    seq:
+      ix__:
+        note e
+    append_c
+  ~is [["note", [0]], ["note", [1]]]
+
+// loop fills its interval with whole copies
+check:
+  realize times:
+    at [interval 0 5]:
+      loop 2:
+        at [interval 0 1]: note c
+  ~is [["c", [0, 1]], ["c", [2, 3]]]
+check:
+  realize times:
+    loop 2:
+      note c
+  ~is []
+
+// apply_rhythm lays a sequence out in time
+check:
+  realize times:
+    seq:
+      ix__:
+        note c
+        note e
+        note g
+    rhythm 2 1 1
+    apply_rhythm
+  ~is [["c", [0, 2]], ["e", [2, 3]], ["g", [3, 4]]]
+
+// extra items are dropped; the rhythm's start is respected
+check:
+  realize times:
+    seq:
+      ix__:
+        note c
+        note e
+        note g
+    at [interval 4 8]: rhythm 1 1
+    apply_rhythm
+  ~is [["c", [4, 5]], ["e", [5, 6]]]
+
+check:
+  realize times:
+    seq:
+      ix__:
+        note c
+        note d
+        note e
+        note f
+    at [interval 0 2]: uniform_rhythm 0.5
+    apply_rhythm
+  ~is [["c", [0, 0.5]], ["d", [0.5, 1.0]], ["e", [1.0, 1.5]], ["f", [1.5, 2.0]]]

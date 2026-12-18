@@ -4,10 +4,11 @@ import:
   "private/core.rhm" open
   meta:
     lib("racket/base.rkt") as rkt   // round, for the quantize grid
+    "private/accessors.rhm" open
 
 export:
   interval index instant name subset
-  #{--}
+  consecutive
   dilate
   quantize
   retrograde
@@ -47,18 +48,7 @@ define_coordinate interval:
       def s1 = nums(l)[0]
       nums(r)[0] <= s1 && s1 < nums(r)[1]
 
-meta:
-  fun expr_interval(e):
-    def c = context_ref(get_ctxt(e), #'interval)
-    if c | nums(c) | #false
-  fun expr_start(e):
-    def iv = expr_interval(e)
-    if iv | iv[0] | 0
-  fun expr_end(e):
-    def iv = expr_interval(e)
-    if iv | iv[1] | #false
-
-define_rewriter #{--}:
+define_rewriter consecutive:
   fun (expr):
     def args = args_of(expr)
     // a leading start number is present iff the first arg isn't a box
@@ -76,7 +66,7 @@ define_rewriter #{--}:
           def e = Syntax.make(t.value + len.unwrap())
           t.value := t.value + len.unwrap()
           acc ++ ['at [interval $s $e]: $body; ...']
-      | ~else: syntax_meta.error("--: expected a [len, body ...] box", b)
+      | ~else: syntax_meta.error("consecutive: expected a [len, body ...] box", b)
 
 define_coordinate index:
   merge:
@@ -91,22 +81,9 @@ define_coordinate index:
     fun (l, r, _l, _r, _c):
       is_prefix(nums(r), nums(l))
 
-meta:
-  fun expr_index(e):
-    def c = context_ref(get_ctxt(e), #'index)
-    if c | nums(c) | []
-  fun expr_single_index(e):
-    def ix = expr_index(e)
-    if ix.length() > 0 | ix[0] | #false
-
 define_coordinate instant:
   within:
     fun (l, r, _l, _r, _c): nums(l)[0] == nums(r)[0]
-
-meta:
-  fun expr_instant(e):
-    def c = context_ref(get_ctxt(e), #'instant)
-    if c | nums(c)[0] | #false
 
 define_coordinate name:
   merge:
@@ -121,11 +98,6 @@ define_coordinate name:
     fun (l, r, _l, _r, _c):
       is_prefix(nums(r), nums(l))
 
-meta:
-  fun expr_names(e):
-    def c = context_ref(get_ctxt(e), #'name)
-    if c | nums(c) | []
-
 define_coordinate subset:
   merge:
     fun (l, r, _l, _r, _c):
@@ -139,11 +111,6 @@ define_coordinate subset:
     fun (l, r, _l, _r, _c):
       def ls = nums(l)
       for values(ok = #true) (x in nums(r)): ok && mem(x, ls)
-
-meta:
-  fun expr_subset(e):
-    def c = context_ref(get_ctxt(e), #'subset)
-    if c | nums(c) | []
 
 define_rewriter zoom:
   fun (expr):
@@ -184,17 +151,17 @@ define_rewriter dilate:
             acc ++ [set_ctxt(base, get_ctxt(base) ++ ['interval $s $en'])]
     [delete_exprs(timed)] ++ rescaled
 
-// quantize N  --  snap every timed form in scope to a 1/N-note grid (N is the
-// note denominator: 16 = sixteenths, 8 = eighths, 4 = quarters; default 16,
-// since a quarter note is interval value 1).  A pure TIME transform, exactly
-// like `dilate`: the source art is left untouched -- dropping `quantize` into a
-// `rewrite_in_music:` / `rewrite_nested:` pipeline snaps a COPY, so you keep the
-// raw material and the quantized realization side by side.  Intervals whose ends
-// collapse onto their (snapped) start keep a single grid cell of length.
+// quantize step  --  snap every timed form in scope to a grid of `step` time
+// units: instants and interval ends move to the nearest multiple of `step`.
+// An interval whose ends collapse onto its (snapped) start keeps one grid
+// cell of length.  Untimed forms, and forms outside the scope, are left as
+// they are.
 define_rewriter quantize:
   fun (expr):
-    def n = if args_of(expr).length() > 0 | args_of(expr)[0].unwrap() | 16
-    def step = 4 / n                       // grid size in interval units (quarter = 1)
+    def step:
+      match args_of(expr)
+      | [s]: rkt.#{inexact->exact}(s.unwrap())
+      | ~else: syntax_meta.error("quantize: expected one grid step", expr)
     fun snap(x): rkt.#{round}(x / step) * step
     def within:
       current_ctxt().filter(~keep: fun (e): context_within(get_ctxt(e), get_ctxt(expr), lookup_ctxt()))
@@ -232,7 +199,7 @@ meta:
       if i == 0 | s | acc +& sep +& s
   fun dump_form(e, indent):
     def h = head_of(e)
-    def inner = e.group_property(#'inner) || []
+    def inner = inner_of(e)
     def label:
       cond
       | !h: to_string(e)
@@ -269,7 +236,6 @@ meta:
   fun is_embedding(e):
     def hid = head_id_of(e)
     hid && (kind_of(hid) is_a EmbeddingKind)
-  fun inner_of(e): e.group_property(#'inner) || []
   // the latest end (absolute) among `items` and their nested contents, where
   // `o` is the absolute time items' intervals are relative to
   fun latest_end(items, o):

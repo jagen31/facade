@@ -1,0 +1,58 @@
+#lang rhombus/and_meta
+
+// the draw realizer produces picts for every layout it supports
+
+import:
+  facade open
+  facade/draw open
+  pict
+
+define_object note
+
+check:
+  realize draw:
+    at [interval 0 3]: note c
+    at [interval 1 2, name melody]: note e
+    at [instant 3]: note g
+  ~is_a pict.Pict
+
+// fractional times
+check:
+  realize draw:
+    at [interval 0 0.5]: note c
+    at [interval 0.5 2.25]: note d
+  ~is_a pict.Pict
+
+// one- and two-dimensional indexes, and nested sequences
+check:
+  realize draw:
+    seq:
+      ix__:
+        note c
+        seq:
+          ix__:
+            note e
+  ~is_a pict.Pict
+check:
+  realize draw:
+    at [index 0 0]: note c
+    at [index 1 1]: note e
+  ~is_a pict.Pict
+
+// other embeddings
+define_embedding music:
+  fun (form): rewrite(body_of(form))
+check:
+  realize draw:
+    music:
+      note c
+  ~is_a pict.Pict
+
+// a custom drawer
+define_drawer note:
+  fun (form):
+    'pict.circle(~size: 10)'
+check:
+  realize draw:
+    note c
+  ~is_a pict.Pict

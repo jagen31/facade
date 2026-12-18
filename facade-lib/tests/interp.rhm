@@ -1,0 +1,52 @@
+#lang rhombus
+
+// the engine at run time, with a run-time table of art forms
+
+import: facade/interp open
+
+def registry = {
+  #'ping: CoordinateKind(#false, #false, #false),
+  #'note: ObjectKind(),
+  #'dup: RewriterKind(fun (form):
+                        for values(acc = []) (x in args_of(form)):
+                          acc ++ ['note $x', 'note $x'])
+}
+fun lookup(id): registry.get(id.unwrap(), #false)
+
+def out = with_kind_lookup(lookup, fun (): rewrite(['at [ping 1]: note c; dup a b']))
+
+check:
+  out.map(fun (f): args_of(f)[0].unwrap())
+  ~is [#'c, #'a, #'a, #'b, #'b]
+check:
+  out.map(fun (f): args_of(context_ref(get_ctxt(f), #'ping))[0].unwrap())
+  ~is [1, 1, 1, 1, 1]
+check:
+  out.map(fun (f): art_id_of(f) && #true)
+  ~is [#true, #true, #true, #true, #true]
+
+// the lookup decides what names mean
+check:
+  with_kind_lookup(lookup, fun (): kind_of(head_id_of('dup x'))) is_a RewriterKind
+  ~is #true
+check:
+  with_kind_lookup(fun (id): if id.unwrap() == #'note | ObjectKind() | #false,
+                   fun (): kind_of(head_id_of('dup x')))
+  ~is #false
+
+// coordinate readers work at run time
+check:
+  expr_interval(set_ctxt('note c', ['interval 2 3']))
+  ~is [2, 3]
+check:
+  expr_start('note c')
+  ~is 0
+
+// form helpers
+check:
+  [head_of('note c 4'), args_of('note c 4').length(), body_of('seq: a; b').length()]
+  ~is [#'note, 2, 2]
+check:
+  get_ctxt(put_in_id_ctxt(set_ctxt('note c', ['interval 0 2', 'name x']), 'interval 4 6'))
+    .map(fun (c): head_of(c))
+  ~is [#'interval, #'name]

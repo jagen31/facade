@@ -12,13 +12,13 @@ export:
   // context utilities
   context_ref context_ref_all context_ref_all_nested context_ref_surrounding context_ref_within
   remove_from_ctxt put_in_ctxt coord_names
-  get_context require_context remove_from_id_ctxt put_in_id_ctxt rewrite_in
+  find_coordinate require_coordinate remove_from_id_ctxt put_in_id_ctxt rewrite_in
   // coordinate merge + within?
   merge_coordinates context_within
   // current + lookup contexts
   current_ctxt lookup_ctxt with_ctxts
   // art-id
-  fresh_id ensure_id rebuild_embedding art_id_of id_eq delete_expr delete_exprs
+  fresh_id ensure_id rebuild_embedding inner_of art_id_of id_eq delete_expr delete_exprs
   // the engine
   run_art_exprs run_art_expr rewrite value_to_syntax
 
@@ -98,7 +98,7 @@ fun context_ref(ctxt, name):
 fun context_ref_all_nested(ctxt, name):
   for values(acc = []) (e in ctxt):
     def here = if head_of(e) == name | [e] | []
-    def inner = e.group_property(#'inner) || []
+    def inner = inner_of(e)
     def scoped:
       inner.map(fun (c):
                   set_ctxt(c, merge_coordinates(remove_from_ctxt(get_ctxt(e), #'art_id),
@@ -118,16 +118,16 @@ fun coord_names(left, right):
     def n = head_of(c)
     if acc.filter(~keep: fun (p): p[0] == n).length() > 0 | acc | acc ++ [[n, c]]
 
-fun get_context(ctxt, expr, name):
+fun find_coordinate(ctxt, expr, name):
   def own = context_ref(get_ctxt(expr), name)
   cond
   | own: own
   | ~else:
       def surr = context_ref_surrounding(ctxt, get_ctxt(expr), name)
       if surr.length() > 0 | surr[0] | #false
-fun require_context(ctxt, expr, name):
-  def r = get_context(ctxt, expr, name)
-  if r | r | error("require_context: no " +& to_string(name) +& " in context of " +& to_string(expr))
+fun require_coordinate(ctxt, expr, name):
+  def r = find_coordinate(ctxt, expr, name)
+  if r | r | error("require_coordinate: no " +& to_string(name) +& " in context of " +& to_string(expr))
 fun remove_from_id_ctxt(stx, name): set_ctxt(stx, remove_from_ctxt(get_ctxt(stx), name))
 fun put_in_id_ctxt(stx, e): set_ctxt(stx, put_in_ctxt(get_ctxt(stx), e))
 
@@ -191,6 +191,9 @@ fun ensure_id(expr):
       set_ctxt(expr, ['art_id $n'] ++ get_ctxt(expr))
 fun rebuild_embedding(expr, inner):
   ensure_id(expr).group_property(#'inner, inner, #true)
+// the context held by an embedding form, or [] for any other form
+fun inner_of(e):
+  e.group_property(#'inner) || []
 // the art-id value of a form (a syntax term), or #false
 fun art_id_of(e):
   def c = context_ref(get_ctxt(e), #'art_id)
@@ -296,7 +299,5 @@ fun value_to_syntax(v, ctx):
   cond
   | v is_a Syntax: v
   | v is_a List:
-      block:
-        let [x, ...] = v.map(fun (e): value_to_syntax(e, ctx))
-        '[$x, ...]'
+      Syntax.make([#'brackets] ++ v.map(fun (e): [#'group, value_to_syntax(e, ctx)]), ctx)
   | ~else: Syntax.make(v, ctx)

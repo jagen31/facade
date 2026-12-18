@@ -1,0 +1,41 @@
+#lang rhombus
+
+// readers for the standard coordinates, usable at any phase: `coordinates.rhm`
+// imports them for meta-time code and `interp.rhm` exports them at run time
+
+import:
+  "interp.rhm" open
+
+export:
+  expr_interval expr_start expr_end
+  expr_index expr_single_index
+  expr_instant
+  expr_names
+  expr_subset
+
+fun nums(stx): args_of(stx).map(fun (a): a.unwrap())
+
+fun expr_interval(e):
+  def c = context_ref(get_ctxt(e), #'interval)
+  if c | nums(c) | #false
+fun expr_start(e):
+  def iv = expr_interval(e)
+  if iv | iv[0] | 0
+fun expr_end(e):
+  def iv = expr_interval(e)
+  if iv | iv[1] | #false
+fun expr_index(e):
+  def c = context_ref(get_ctxt(e), #'index)
+  if c | nums(c) | []
+fun expr_single_index(e):
+  def ix = expr_index(e)
+  if ix.length() > 0 | ix[0] | #false
+fun expr_instant(e):
+  def c = context_ref(get_ctxt(e), #'instant)
+  if c | nums(c)[0] | #false
+fun expr_names(e):
+  def c = context_ref(get_ctxt(e), #'name)
+  if c | nums(c) | []
+fun expr_subset(e):
+  def c = context_ref(get_ctxt(e), #'subset)
+  if c | nums(c) | []

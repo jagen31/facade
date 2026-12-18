@@ -1,0 +1,25 @@
+#lang rhombus
+
+// facade/interp -- the engine at phase 0: the same functions `facade`
+// exports for use in macros and realizers, as ordinary runtime bindings.
+
+import:
+  "private/interp.rhm" open
+  "private/accessors.rhm" open
+
+export:
+    ObjectKind CoordinateKind RewriterKind EmbeddingKind RealizerKind ArtVarKind
+    head_of head_id_of args_of body_of get_ctxt set_ctxt
+    kind_of kind_lookup with_kind_lookup
+    context_ref context_ref_all context_ref_all_nested context_ref_surrounding context_ref_within
+    remove_from_ctxt put_in_ctxt
+    find_coordinate require_coordinate remove_from_id_ctxt put_in_id_ctxt rewrite_in
+    merge_coordinates context_within
+    current_ctxt lookup_ctxt
+    ensure_id rebuild_embedding inner_of art_id_of delete_expr delete_exprs
+    rewrite value_to_syntax
+    expr_interval expr_start expr_end
+    expr_index expr_single_index
+    expr_instant
+    expr_names
+    expr_subset

@@ -1,0 +1,102 @@
+#lang rhombus/and_meta
+
+// art variables, deletion, context replacement, `within`, and
+// non-homogeneous merges, with a locally defined coordinate
+
+import: "../private/core.rhm" open
+
+define_object note
+
+define_coordinate interval:
+  merge:
+    fun (l_star, r_star, l, r, ctxt):
+      cond
+      | l_star && r_star:
+          def ls = args_of(l_star)[0].unwrap()
+          'interval $(Syntax.make(ls + args_of(r_star)[0].unwrap())) $(Syntax.make(ls + args_of(r_star)[1].unwrap()))'
+      | ~else: (r_star || l_star)
+  within:
+    fun (l_star, r_star, l, r, ctxt):
+      args_of(l_star)[0].unwrap() >= args_of(r_star)[0].unwrap()
+        && args_of(l_star)[1].unwrap() <= args_of(r_star)[1].unwrap()
+
+define_realizer pitches:
+  fun (ctxt): context_ref_all(ctxt, #'note).map(fun (n): to_string(args_of(n)[0]))
+
+// an art variable is spliced where it is referenced
+define_art cmajor:
+  note c
+  note e
+  note g
+check:
+  realize pitches:
+    cmajor
+    note d
+  ~is ["c", "e", "g", "d"]
+
+// deleting forms seen so far, one at a time or together
+define_rewriter drop_notes:
+  fun (form): context_ref_all(current_ctxt(), #'note).map(delete_expr)
+define_rewriter drop_all_notes:
+  fun (form): [delete_exprs(context_ref_all(current_ctxt(), #'note))]
+check:
+  realize pitches:
+    note c
+    note d
+    drop_notes
+    note e
+  ~is ["e"]
+check:
+  realize pitches:
+    note c
+    note d
+    drop_all_notes
+    note e
+  ~is ["e"]
+
+// replace_full_context discards the context so far
+define_rewriter reset_to_x:
+  fun (form): ['replace_full_context: note x']
+check:
+  realize pitches:
+    note c
+    note d
+    reset_to_x
+  ~is ["x"]
+
+// `within` decides which forms surround or lie within a place
+define_realizer surrounding:
+  fun (ctxt): context_ref_surrounding(ctxt, ['interval 1 2'], #'note).map(fun (n): to_string(args_of(n)[0]))
+define_realizer within_0_4:
+  fun (ctxt): context_ref_within(ctxt, ['interval 0 4'], #'note).map(fun (n): to_string(args_of(n)[0]))
+check:
+  realize surrounding:
+    at [interval 0 4]: note c
+    at [interval 5 8]: note d
+  ~is ["c"]
+check:
+  realize within_0_4:
+    at [interval 1 2]: note c
+    at [interval 3 6]: note d
+    note e
+  ~is ["c"]
+
+// a non-homogeneous merge: `absolute` drops any `interval` it meets
+define_coordinate absolute:
+  nonhom:
+    fun (left, right, ctxt): remove_from_ctxt(right, #'interval)
+define_realizer has_interval:
+  fun (ctxt):
+    def n = context_ref(ctxt, #'note)
+    n && context_ref(get_ctxt(n), #'interval) && #true
+check:
+  realize has_interval:
+    at [absolute]:
+      at [interval 0 4]:
+        note c
+  ~is #false
+check:
+  realize has_interval:
+    at [interval 0 4]:
+      note c
+  ~is #true
