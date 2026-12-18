@@ -18,4 +18,4 @@
 
 (define pkg-desc "documentation part of \"facade\" -- Art 4, in Rhombus")
 
-(define license '(MIT))
+(define license 'MIT)

@@ -13,4 +13,4 @@
 
 (define pkg-desc "Art 4, in Rhombus -- the metapackage")
 
-(define license '(MIT))
+(define license 'MIT)
