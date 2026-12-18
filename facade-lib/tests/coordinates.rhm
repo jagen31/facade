@@ -131,3 +131,39 @@ check:
   ~is ["note c   @ interval 0 2, name melody",
        "seq",
        "note e   @ index 0"]
+
+// each use of an art variable is separate: replacing the forms of one use
+// leaves the others alone
+define_mapping_rewriter sharpen over note:
+  fun (form, n):
+    [set_ctxt('sharp_note', remove_from_ctxt(get_ctxt(n), #'art_id))]
+define_object sharp_note
+define_art one_note:
+  note c
+check:
+  realize dump:
+    at [name a]: one_note
+    at [name b]: one_note
+    at [name b]: sharpen
+  ~is "note c   @ name a\nsharp_note   @ name b"
+
+// ... including forms that were already rewritten inside an embedding
+define_embedding phrase:
+  fun (form): rewrite(body_of(form))
+define_mapping_rewriter rebuild_phrase over phrase:
+  fun (form, p):
+    let [item, ...] = inner_of(p)
+    [set_ctxt('phrase: $item; ...', remove_from_ctxt(get_ctxt(p), #'art_id))]
+define_mapping_rewriter open_phrase over phrase:
+  fun (form, p):
+    inner_of(p).map(fun (n): set_ctxt(n, get_ctxt(n) ++ remove_from_ctxt(get_ctxt(p), #'art_id)))
+define_art one_phrase:
+  phrase: note c
+  rebuild_phrase
+check:
+  realize dump:
+    at [name a]: one_phrase
+    at [name b]: one_phrase
+    open_phrase
+    at [name b]: sharpen
+  ~is "note c   @ name a\nsharp_note   @ name b"

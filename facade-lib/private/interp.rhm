@@ -189,6 +189,19 @@ fun ensure_id(expr):
   | block:
       def n = Syntax.make(fresh_id())
       set_ctxt(expr, ['art_id $n'] ++ get_ctxt(expr))
+// Splicing an art variable gives every form that enters a context a new
+// art-id, at any depth: the stored forms already have ids, and if the uses of
+// a variable shared them, deleting a form from one use would delete it from
+// every use.
+def new_ids_box = Box(#false)
+fun with_new_ids(thunk):
+  def old = new_ids_box.value
+  new_ids_box.value := #true
+  def r = thunk()
+  new_ids_box.value := old
+  r
+fun entry_id(expr):
+  ensure_id(if new_ids_box.value | remove_from_id_ctxt(expr, #'art_id) | expr)
 fun rebuild_embedding(expr, inner):
   ensure_id(expr).group_property(#'inner, inner, #true)
 // the context held by an embedding form, or [] for any other form
@@ -269,13 +282,13 @@ fun run_art_expr(expr, ctxt, lk_ctxt):
           run_art_exprs(out.map(carry), ctxt, lk_ctxt)
       | em :: EmbeddingKind:
           def inner = with_ctxts(ctxt, lk_ctxt, fun (): (em.compile)(e2))
-          ctxt ++ [rebuild_embedding(e2, inner)]
+          ctxt ++ [rebuild_embedding(entry_id(e2), inner)]
       | av :: ArtVarKind:
           // splice the stored program, merging the reference's coords in
           fun pull(e): set_ctxt(e, merge_coordinates(get_ctxt(e2), get_ctxt(e), current_ctxt()))
-          run_art_exprs((av.exprs).map(pull), ctxt, lk_ctxt)
-      | ob :: ObjectKind: ctxt ++ [ensure_id(e2)]
-      | co :: CoordinateKind: ctxt ++ [ensure_id(e2)]
+          with_new_ids(fun (): run_art_exprs((av.exprs).map(pull), ctxt, lk_ctxt))
+      | ob :: ObjectKind: ctxt ++ [entry_id(e2)]
+      | co :: CoordinateKind: ctxt ++ [entry_id(e2)]
       | ~else:
           // no identifier head: maybe a read-special snip's wrapper group --
           // unfold it and run the form(s) it holds; otherwise it's a real error.

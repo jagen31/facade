@@ -2,7 +2,7 @@
 
 (define collection "facade")
 
-(define version "0.1.0")
+(define version "0.1")
 
 (define deps
   '("base"

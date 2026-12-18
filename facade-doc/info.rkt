@@ -2,14 +2,16 @@
 
 (define collection "facade")
 
-(define version "0.1.0")
+(define version "0.1")
 
 (define deps
   '("base"))
 (define build-deps
   '("facade-lib"
+    "rhombus"
     "rhombus-lib"
     "rhombus-scribble-lib"
+    "rhombus-pict"
     "rhombus-pict-lib"
     "scribble-lib"))
 
