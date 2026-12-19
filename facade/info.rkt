@@ -9,7 +9,8 @@
     "facade-doc"))
 (define build-deps '())
 
-(define implies '("facade-lib"))
+(define implies '("facade-lib"
+                  "facade-doc"))
 
 (define pkg-desc "Art 4, in Rhombus -- the metapackage")
 
