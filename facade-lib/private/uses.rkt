@@ -19,7 +19,7 @@
         [(pair? s) (loop (cdr s) (loop (car s) acc))]
         [else acc])))
   (unless (null? ids)
-    ;; not in a module (at the REPL, say), there is nowhere to put it
+    ;; at the top level this is lifted as an expression, or not at all
     (with-handlers ([exn:fail? void])
       (syntax-local-lift-module-end-declaration
-       (syntax-property (quote-syntax (define-values () (values))) 'disappeared-use ids)))))
+       (syntax-property (quote-syntax (quote #f)) 'disappeared-use ids)))))

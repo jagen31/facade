@@ -1,0 +1,10 @@
+#lang rhombus/and_meta
+
+// at the top level there is no module to record the art names a program uses in
+check:
+  ~eval
+  import: lib("facade/private/core.rhm") open
+  define_object note
+  define_art piece:
+    note
+  ~completes

@@ -23,6 +23,7 @@ export:
     current_ctxt lookup_ctxt
     ensure_id rebuild_embedding inner_of art_id_of delete_expr delete_exprs
     rewrite value_to_syntax
+  at
   define_object
   define_art
   define_coordinate
@@ -35,12 +36,21 @@ export:
 
 meta:
   install_default_kind_lookup(fun (name): syntax_meta.value(name, af_meta.space, fun (): #false))
+  // a form the engine reads by its shape; bound only so that a use of it has
+  // somewhere to point
+  class EngineForm()
+  // a name with no art binding still finds its ordinary one
+  fun art_name(id):
+    kind_of(id) is_a (ObjectKind || CoordinateKind || RewriterKind || EmbeddingKind
+                        || RealizerKind || ArtVarKind || EngineForm)
+
+af.bind at: EngineForm()
 
 defn.macro 'define_object $(name :: Identifier)':
   'af.bind $name: ObjectKind()'
 
 defn.macro 'define_art $(name :: Identifier): $g; ...':
-  uses.#{record-art-uses!}('$g; ...', kind_of)
+  uses.#{record-art-uses!}('$g; ...', art_name)
   'af.bind $name: ArtVarKind(rewrite(['$g', ...]))'
 
 defn.macro
@@ -89,7 +99,7 @@ defn.macro 'define_realizer $(name :: Identifier): $g; ...':
 
 expr.macro 'realize $(rname :: Identifier): $prog; ...':
   def k = syntax_meta.value(rname, af_meta.space, fun (): #false)
-  uses.#{record-art-uses!}('$rname; $prog; ...', kind_of)
+  uses.#{record-art-uses!}('$rname; $prog; ...', art_name)
   def ctxt = rewrite([prog, ...])
   value_to_syntax((k.body)(ctxt), rname)
 
