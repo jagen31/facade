@@ -9,6 +9,7 @@ space.transform af:
 import:
   meta:
     "interp.rhm" open
+    "uses.rkt" as uses
 
 export:
   meta:
@@ -39,6 +40,7 @@ defn.macro 'define_object $(name :: Identifier)':
   'af.bind $name: ObjectKind()'
 
 defn.macro 'define_art $(name :: Identifier): $g; ...':
+  uses.#{record-art-uses!}('$g; ...', kind_of)
   'af.bind $name: ArtVarKind(rewrite(['$g', ...]))'
 
 defn.macro
@@ -87,6 +89,7 @@ defn.macro 'define_realizer $(name :: Identifier): $g; ...':
 
 expr.macro 'realize $(rname :: Identifier): $prog; ...':
   def k = syntax_meta.value(rname, af_meta.space, fun (): #false)
+  uses.#{record-art-uses!}('$rname; $prog; ...', kind_of)
   def ctxt = rewrite([prog, ...])
   value_to_syntax((k.body)(ctxt), rname)
 
