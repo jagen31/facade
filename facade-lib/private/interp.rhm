@@ -89,6 +89,12 @@ fun coord_kind(coord):
   def h = head_id_of(coord)
   if h | kind_of(h) | #false
 
+// `merge_coordinates` drops names that are not coordinates, so `at` rejects
+// them first; `art_id` is the engine's own and has no kind
+fun check_coordinate(coord):
+  unless head_of(coord) == #'art_id || coord_kind(coord) is_a CoordinateKind
+  | rb.#{raise-syntax-error}(#'at, "not bound as a coordinate", head_id_of(coord) || coord)
+
 fun context_ref_all(ctxt, name):
   ctxt.filter(~keep: fun (e): head_of(e) == name)
 fun context_ref(ctxt, name):
@@ -247,6 +253,7 @@ fun run_art_expr(expr, ctxt, lk_ctxt):
   | '.': ctxt
   // the @-form: `at [coord, ...]: inner; ...` -- merge coordinates down
   | 'at [$coord, ...]: $inner; ...':
+      for (c in [coord, ...]): check_coordinate(c)
       def merged = merge_coordinates(get_ctxt(expr), [coord, ...], current_ctxt())
       fun push(b): set_ctxt(b, merge_coordinates(merged, get_ctxt(b), current_ctxt()))
       run_art_exprs([inner, ...].map(push), ctxt, lk_ctxt)

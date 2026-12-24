@@ -80,3 +80,19 @@ check:
     note c
     .
   ~is 1
+
+// a name that is not bound as a coordinate is an error in `at`
+check:
+  ~eval
+  import: lib("facade/private/core.rhm") open
+  define_object note
+  define_art piece:
+    at [sectoin opening]: note c
+  ~throws "sectoin"
+check:
+  ~eval
+  import: lib("facade/private/core.rhm") open
+  define_object note
+  define_art piece:
+    at [note 1]: note c
+  ~throws "not bound as a coordinate"

@@ -50,3 +50,8 @@ check:
   get_ctxt(put_in_id_ctxt(set_ctxt('note c', ['interval 0 2', 'name x']), 'interval 4 6'))
     .map(fun (c): head_of(c))
   ~is [#'interval, #'name]
+
+// `at` accepts only coordinates
+check:
+  with_kind_lookup(lookup, fun (): rewrite(['at [pong 1]: note c']))
+  ~throws "not bound as a coordinate"

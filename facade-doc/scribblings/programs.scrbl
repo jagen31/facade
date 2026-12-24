@@ -147,7 +147,9 @@ Attaches the @rhombus(coordinate)s to each @rhombus(form). The listed
 coordinates are first merged into any coordinates attached to the
 @rhombus(at) form itself, and the result is merged into the coordinates
 of each @rhombus(form), with the @rhombus(form)'s own coordinates on the
-inside. See @rhombus(merge_coordinates) for how coordinates merge.
+inside. See @rhombus(merge_coordinates) for how coordinates merge. It
+is a syntax error if a @rhombus(coordinate)'s name is not bound as a
+coordinate.
 
 @examples(
   ~eval: ev
